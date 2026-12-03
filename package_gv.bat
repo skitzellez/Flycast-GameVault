@@ -6,7 +6,7 @@ setlocal
 cd /d "%~dp0"
 if "%~1"=="" (echo usage: package_gv.bat 0.1.0.x & exit /b 1)
 set SDK=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64
-set GV=%~dp0..\wt-gv-naomidat\GameVault
+set GV=%~dp0..\GameVault
 set PKG=build-uwp\AppPackages\flycast\flycast_%~1_x64_Test
 if not exist "%PKG%\flycast_%~1_x64.msix" (echo no %PKG%\flycast_%~1_x64.msix & exit /b 1)
 if exist stage rmdir /s /q stage

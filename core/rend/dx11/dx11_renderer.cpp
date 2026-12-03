@@ -254,8 +254,18 @@ void DX11Renderer::createTexAndRenderTarget(ComPtr<ID3D11Texture2D>& texture, Co
 
 void DX11Renderer::resize(int w, int h)
 {
-	if (width == (u32)w && height == (u32)h)
+	if (width == (u32)w && height == (u32)h && fbRenderTarget && depthTexView)
 		return;
+	// Game Vault: a size D3D11 cannot make (0 or past 16384, seen while a game switches video mode) keeps the buffers
+	// there are; a failed creation leaves them empty and Render() skips the frame (players' reports 11-25 / 11-28: the
+	// render thread used the missing buffers and crashed, "[GPF] Thread:Flycast-rend ... access to 0")
+	if (w <= 0 || h <= 0 || w > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || h > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+	{
+		static int told;
+		if (told++ < 5)
+			WARN_LOG(RENDERER, "Game Vault: framebuffer size %d x %d refused, kept %d x %d", w, h, width, height);
+		return;
+	}
 	width = w;
 	height = h;
 
@@ -479,6 +489,15 @@ bool DX11Renderer::Render()
 	if (!is_rtt)
 	{
 		resize(rendContext->framebufferWidth, rendContext->framebufferHeight);
+		if (!fbRenderTarget || !depthTexView)
+		{
+			// Game Vault: no buffers (creation failed): skip this frame, try again on the next one
+			static int told;
+			if (told++ < 5)
+				WARN_LOG(RENDERER, "Game Vault: no framebuffer for %d x %d, frame skipped", rendContext->framebufferWidth, rendContext->framebufferHeight);
+			width = height = 0;
+			return false;
+		}
 		deviceContext->OMSetRenderTargets(1, &fbRenderTarget.get(), depthTexView);
 		deviceContext->ClearDepthStencilView(depthTexView, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 0.f, 0);
 		if (rendContext->clearFramebuffer)
@@ -1056,6 +1075,11 @@ void DX11Renderer::RenderFramebuffer(const FramebufferInfo& info)
 	ID3D11ShaderResourceView *nullResView = nullptr;
     deviceContext->PSSetShaderResources(0, 1, &nullResView);
 	resize(width, height);
+	if (!fbRenderTarget || !dcfbTexture)
+	{
+		this->width = this->height = 0;   // Game Vault: no buffers (see resize): this frame is skipped
+		return;
+	}
 	deviceContext->OMSetRenderTargets(1, &fbRenderTarget.get(), nullptr);
 	float colors[4];
 	info.vo_border_col.getRGBColor(colors);
