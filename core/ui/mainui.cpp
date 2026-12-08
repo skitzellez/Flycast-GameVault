@@ -30,6 +30,56 @@
 
 #include <chrono>
 #include <thread>
+#ifdef TARGET_UWP
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Gaming.Input.h>
+#include <winrt/Windows.Storage.h>
+#include <windows.h>
+void dc_exit();
+// Game Vault 12-07 (bizzle6791 10-28: one combo back to Game Vault in every emulator): Menu + LB + RB held for 2 s,
+// without View, does what Exit does when Game Vault started the game. Test hook: gv_leave.txt in LocalState.
+static bool gvPollLeave()
+{
+	extern std::string launchOnExitUri;
+	using clock = std::chrono::steady_clock;
+	static clock::time_point since{}, poll{}, filePoll{};
+	if (launchOnExitUri.empty())
+		return false;
+	const auto now = clock::now();
+	if (now - poll < std::chrono::milliseconds(100))
+		return false;
+	poll = now;
+	bool held = false;
+	try {
+		using winrt::Windows::Gaming::Input::GamepadButtons;
+		const auto want = GamepadButtons::Menu | GamepadButtons::LeftShoulder | GamepadButtons::RightShoulder;
+		for (const auto& pad : winrt::Windows::Gaming::Input::Gamepad::Gamepads())
+		{
+			const auto b = pad.GetCurrentReading().Buttons;
+			held |= (b & want) == want && (b & GamepadButtons::View) != GamepadButtons::View;
+		}
+	} catch (...) { }
+	bool leave = false;
+	if (!held)
+		since = {};
+	else if (since == clock::time_point{})
+		since = now;
+	else if (now - since >= std::chrono::seconds(2))
+		leave = true;
+	if (now - filePoll >= std::chrono::seconds(1))
+	{
+		filePoll = now;
+		try {
+			const std::wstring f = std::wstring(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\gv_leave.txt";
+			if (DeleteFileW(f.c_str()))
+				leave = true;
+		} catch (...) { }
+	}
+	if (leave)
+		INFO_LOG(BOOT, "Game Vault: Menu + LB + RB held, back to Game Vault");
+	return leave;
+}
+#endif
 
 static bool mainui_enabled;
 u32 MainFrameCount;
@@ -104,6 +154,13 @@ void mainui_loop(bool forceStart)
 	while (mainui_enabled)
 	{
 		fc_profiler::startThread("main");
+#ifdef TARGET_UWP
+		if (gvPollLeave())
+		{
+			dc_exit();
+			break;
+		}
+#endif
 
 		if (mainui_rend_frame() && imguiDriver != nullptr)
 		{
