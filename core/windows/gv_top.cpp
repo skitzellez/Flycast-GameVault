@@ -73,12 +73,14 @@ extern "C" __declspec(dllexport) int FlycastTopMain(const FlycastBaseApi* api)
 	g_gvBase = api;
 	GvUseFaultFilter(GvCrashMarker);
 	GvRunState("running");
-	atexit([] { GvRunState("closed"); });
+	// (not atexit: a module loaded by the launcher never runs its own atexit list)
 	if (api->version >= 2 && api->mark_good)
 		std::thread([] {
 			std::this_thread::sleep_for(std::chrono::seconds(45));
 			g_gvBase->mark_good();
 		}).detach();
-	return SDL_WinRTRunApp(SDL_main, nullptr);
+	const int ret = SDL_WinRTRunApp(SDL_main, nullptr);
+	GvRunState("closed");
+	return ret;
 }
 #endif

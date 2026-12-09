@@ -131,6 +131,10 @@ void dc_exit()
 	mainui_stop();
 
 #ifdef TARGET_UWP
+	{
+		void GvRunState(const char* state);  // core/windows/gv_top.cpp
+		GvRunState("closed");
+	}
 	extern std::string launchOnExitUri;
 	if (!launchOnExitUri.empty())
 	{
