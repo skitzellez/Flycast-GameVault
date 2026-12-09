@@ -940,10 +940,15 @@ static void setClipboardText(void *, const char *text)
 }
 
 #ifdef TARGET_UWP
+void GvRunState(const char* state);  // core/windows/gv_top.cpp
+
 static int suspendEventFilter(void *userdata, SDL_Event *event)
 {
+    if (event->type == SDL_APP_DIDENTERFOREGROUND)
+        GvRunState("running");
     if (event->type == SDL_APP_WILLENTERBACKGROUND)
     {
+        GvRunState("suspended");
         if (gameRunning)
         {
             try {

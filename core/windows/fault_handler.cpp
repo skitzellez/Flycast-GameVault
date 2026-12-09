@@ -103,6 +103,11 @@ static void writeContext(EXCEPTION_POINTERS *ep, const host_context_t &context)
 #endif
 }
 
+#ifdef TARGET_UWP
+bool GvUseFaultFilter(LONG(WINAPI* filter)(EXCEPTION_POINTERS*));  // gv_top.cpp
+LONG WINAPI GvCrashMarker(EXCEPTION_POINTERS*);
+#endif
+
 static LONG WINAPI exceptionHandler(EXCEPTION_POINTERS *ep)
 {
 	u32 dwCode = ep->ExceptionRecord->ExceptionCode;
@@ -169,6 +174,11 @@ void os_InstallFaultHandler()
 #else
 	prevExceptionHandler = SetUnhandledExceptionFilter(exceptionHandler);
 	(void)vectoredHandler;
+#ifdef TARGET_UWP
+	// started by a launcher (core/windows/gv_top.cpp): its filter calls this one; a crash is marked, then ends
+	if (GvUseFaultFilter(exceptionHandler))
+		prevExceptionHandler = GvCrashMarker;
+#endif
 #endif
 }
 
@@ -178,4 +188,7 @@ void os_UninstallFaultHandler()
 	RemoveVectoredExceptionHandler(vectoredHandler);
 #endif
 	SetUnhandledExceptionFilter(prevExceptionHandler);
+#ifdef TARGET_UWP
+	GvUseFaultFilter(GvCrashMarker);
+#endif
 }
