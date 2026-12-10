@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <cstdio>
+#include <cwchar>
 #include <string>
 #include <thread>
 
@@ -44,6 +46,27 @@ void GvRunState(const char* state)
 	WriteFile(f, state, (DWORD)strlen(state), &written, nullptr);
 	FlushFileBuffers(f);
 	CloseHandle(f);
+}
+
+// "FlycastTop+0x1234" inside the top layer, "ucrtbase.dll+0x5678" inside a loaded DLL, "?" when it is neither
+const char* GvWhere(uintptr_t addr, char* buf, size_t size)
+{
+	if (g_gvBase && g_gvBase->top_base && addr >= (uintptr_t)g_gvBase->top_base && addr < (uintptr_t)g_gvBase->top_base + g_gvBase->top_size)
+	{
+		snprintf(buf, size, "FlycastTop+0x%llx", (unsigned long long)(addr - (uintptr_t)g_gvBase->top_base));
+		return buf;
+	}
+	HMODULE m = nullptr;
+	if (addr > 0x10000 && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)addr, &m) && m)
+	{
+		wchar_t path[MAX_PATH] = {};
+		GetModuleFileNameW(m, path, MAX_PATH);
+		const wchar_t* name = wcsrchr(path, L'\\');
+		snprintf(buf, size, "%ls+0x%llx", name ? name + 1 : path, (unsigned long long)(addr - (uintptr_t)m));
+		return buf;
+	}
+	snprintf(buf, size, "?");
+	return buf;
 }
 
 // called by the fault handler before the process is ended

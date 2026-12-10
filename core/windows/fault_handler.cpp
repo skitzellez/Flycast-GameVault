@@ -106,6 +106,12 @@ static void writeContext(EXCEPTION_POINTERS *ep, const host_context_t &context)
 #ifdef TARGET_UWP
 bool GvUseFaultFilter(LONG(WINAPI* filter)(EXCEPTION_POINTERS*));  // gv_top.cpp
 LONG WINAPI GvCrashMarker(EXCEPTION_POINTERS*);
+#ifdef TARGET_UWP
+static bool GvReadStack(const uintptr_t* p, uintptr_t& v)
+{
+	__try { v = *p; return true; } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+#endif
 #endif
 
 static LONG WINAPI exceptionHandler(EXCEPTION_POINTERS *ep)
@@ -159,6 +165,28 @@ static LONG WINAPI exceptionHandler(EXCEPTION_POINTERS *ep)
 #endif
 
 	ERROR_LOG(COMMON, "[GPF] Thread:%s PC %p unhandled access to %p", getThreadName(), (void *)context.pc, address);
+#ifdef TARGET_UWP
+	{
+		// Game Vault 12-09: where it happened, so a report says which module (Windows DLL, or Flycast's own top layer)
+		extern const char* GvWhere(uintptr_t addr, char* buf, size_t size);
+		char where[160];
+		ERROR_LOG(COMMON, "[GPF] at %s", GvWhere((uintptr_t)context.pc, where, sizeof(where)));
+		const uintptr_t* sp = (const uintptr_t*)ep->ContextRecord->Rsp;
+		int shown = 0;
+		for (int i = 0; i < 256 && shown < 10; i++)
+		{
+			uintptr_t v = 0;
+			if (!GvReadStack(sp + i, v))
+				break;
+			const char* w = GvWhere(v, where, sizeof(where));
+			if (w[0] != '?')
+			{
+				ERROR_LOG(COMMON, "[GPF] stack %d: %s", i, w);
+				shown++;
+			}
+		}
+	}
+#endif
 	if (prevExceptionHandler != nullptr)
 		prevExceptionHandler(ep);
 

@@ -19,6 +19,10 @@ set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/shell/cmake")
 # Set WINDOWS_STORE flag for UWP builds
 if(CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
 	set(WINDOWS_STORE TRUE)
+	# Game Vault 12-09: the Xbox's C++ runtime (VCLibs 14.39) predates the constexpr std::mutex of VS 17.10+; without
+	# this, a lock taken by two threads at once ends in a null access inside MSVCP140_APP (Dreamcast games closing
+	# at start now and then: [GPF] at MSVCP140_APP.dll+0x1258f during the memory card's setup)
+	add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
 endif()
 
 # Set Windows 7 as minimum version for MinGW build

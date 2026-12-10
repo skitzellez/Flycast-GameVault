@@ -433,7 +433,16 @@ public:
 		this->handler = std::function<void(const std::error_code&, const asio::ip::address&, const std::string&)>(handler);
 		try {
 			asio::ip::udp::resolver resolver(io_context);
-			auto it = resolver.resolve(asio::ip::udp::v4(), "dcnet.flyca.st", std::to_string(PORT));
+			asio::error_code rec;
+			auto it = resolver.resolve(asio::ip::udp::v4(), "dcnet.flyca.st", std::to_string(PORT), rec);
+			for (int i = 0; rec && i < 3; i++)	// Game Vault: the console's first lookup can time out
+			{
+				std::this_thread::sleep_for(std::chrono::milliseconds(750));
+				rec.clear();
+				it = resolver.resolve(asio::ip::udp::v4(), "dcnet.flyca.st", std::to_string(PORT), rec);
+			}
+			if (rec)
+				throw std::system_error(rec);
 			if (it.empty()) {
 				finish();
 				return;
@@ -760,6 +769,15 @@ void DCNetThread::connect(const asio::ip::address& address, const std::string& a
 		asio::ip::tcp::resolver resolver(*io_context);
 		asio::error_code ec;
 		auto it = resolver.resolve(hostname, port, ec);
+		// Game Vault 12-09: the console's first name lookup after a while can time out ("No such host is known"),
+		// so the first dial failed and the second worked: try again a few times before giving up
+		for (int i = 0; ec && i < 4; i++)
+		{
+			WARN_LOG(NETWORK, "DCNet: looking up %s failed (%s), trying again", hostname.c_str(), ec.message().c_str());
+			std::this_thread::sleep_for(std::chrono::milliseconds(750));
+			ec.clear();
+			it = resolver.resolve(hostname, port, ec);
+		}
 		if (ec)
 			throw FlycastException(ec.message());
 		if (it.empty())

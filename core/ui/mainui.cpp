@@ -38,6 +38,120 @@
 void dc_exit();
 // Game Vault 12-07 (bizzle6791 10-28: one combo back to Game Vault in every emulator): Menu + LB + RB held for 2 s,
 // without View, does what Exit does when Game Vault started the game. Test hook: gv_leave.txt in LocalState.
+
+// Game Vault test hook (12-09): gv_press.txt in LocalState presses player 1's Dreamcast buttons, so online menus can be
+// tested on a console with no controller in reach. Steps split by '-': a button (a b x y start up down left right),
+// "button=ms" holds it that long (default 150), a plain number waits that many ms. The file is read once and deleted.
+#include "input/gamepad.h"
+#include "input/gamepad_device.h"
+#include <vector>
+struct GvPressStep { u32 mask; int ms; };
+static std::vector<GvPressStep> gvPressSteps;
+static size_t gvPressAt;
+static bool gvPressDown;
+static int gvPressPhase;
+static std::chrono::steady_clock::time_point gvPressSince;
+static void gvReadPresses()
+{
+	std::string all;
+	try {
+		const std::wstring f = std::wstring(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\gv_press.txt";
+		const HANDLE h = CreateFile2(f.c_str(), GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, nullptr);
+		if (h == INVALID_HANDLE_VALUE)
+			return;
+		char buf[1024];
+		DWORD got = 0;
+		if (ReadFile(h, buf, sizeof(buf) - 1, &got, nullptr))
+			all.assign(buf, got);
+		CloseHandle(h);
+		DeleteFileW(f.c_str());
+	} catch (...) {
+		return;
+	}
+	INFO_LOG(BOOT, "Game Vault: test presses: %s", all.c_str());
+	gvPressSteps.clear();
+	gvPressAt = 0;
+	gvPressDown = false;
+	gvPressPhase = 0;
+	size_t pos = 0;
+	while (pos <= all.size())
+	{
+		size_t end = all.find('-', pos);
+		if (end == std::string::npos)
+			end = all.size();
+		std::string step = all.substr(pos, end - pos);
+		pos = end + 1;
+		while (!step.empty() && (step.back() == '\r' || step.back() == '\n' || step.back() == ' '))
+			step.pop_back();
+		if (step.empty())
+			continue;
+		int ms = 150;
+		const size_t eq = step.find('=');
+		if (eq != std::string::npos)
+		{
+			ms = atoi(step.c_str() + eq + 1);
+			step.resize(eq);
+		}
+		u32 m = 0;
+		if (step == "a") m = DC_BTN_A;
+		else if (step == "b") m = DC_BTN_B;
+		else if (step == "x") m = DC_BTN_X;
+		else if (step == "y") m = DC_BTN_Y;
+		else if (step == "start") m = DC_BTN_START;
+		else if (step == "up") m = DC_DPAD_UP;
+		else if (step == "down") m = DC_DPAD_DOWN;
+		else if (step == "left") m = DC_DPAD_LEFT;
+		else if (step == "right") m = DC_DPAD_RIGHT;
+		else if (step[0] >= '0' && step[0] <= '9') ms = atoi(step.c_str());
+		else continue;
+		gvPressSteps.push_back({m, ms});
+	}
+	gvPressSince = std::chrono::steady_clock::now();
+}
+// each frame, after the controllers were read: phase 0 press, 1 holding, 2 the gap after it (150 ms)
+static void gvApplyPresses()
+{
+	if (gvPressAt >= gvPressSteps.size())
+		return;
+	const auto now = std::chrono::steady_clock::now();
+	const GvPressStep& st = gvPressSteps[gvPressAt];
+	const auto since = std::chrono::duration_cast<std::chrono::milliseconds>(now - gvPressSince).count();
+	if (st.mask == 0)   // a wait
+	{
+		if (since >= st.ms)
+		{
+			gvPressAt++;
+			gvPressSince = now;
+		}
+		return;
+	}
+	if (!gvPressDown)
+	{
+		if (since >= 0 && gvPressPhase == 0)
+		{
+			kcode[0] &= ~st.mask;
+			gvPressDown = true;
+			gvPressSince = now;
+		}
+		else if (gvPressPhase == 2 && since >= 150)
+		{
+			gvPressPhase = 0;
+			gvPressAt++;
+			gvPressSince = now;
+		}
+		return;
+	}
+	if (since < st.ms)
+	{
+		kcode[0] &= ~st.mask;   // a real pad's event may have set it back
+		return;
+	}
+	kcode[0] |= st.mask;
+	gvPressDown = false;
+	gvPressPhase = 2;
+	gvPressSince = now;
+}
+
 static bool gvPollLeave()
 {
 	extern std::string launchOnExitUri;
@@ -74,6 +188,7 @@ static bool gvPollLeave()
 			if (DeleteFileW(f.c_str()))
 				leave = true;
 		} catch (...) { }
+		gvReadPresses();
 	}
 	if (leave)
 		INFO_LOG(BOOT, "Game Vault: Menu + LB + RB held, back to Game Vault");
@@ -91,6 +206,9 @@ bool mainui_rend_frame()
 
 	os_DoEvents();
 	os_UpdateInputState();
+#ifdef TARGET_UWP
+	gvApplyPresses();
+#endif
 
 	if (gui_is_open())
 	{
