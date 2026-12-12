@@ -40,7 +40,8 @@ void dc_exit();
 // without View, does what Exit does when Game Vault started the game. Test hook: gv_leave.txt in LocalState.
 
 // Game Vault test hook (12-09): gv_press.txt in LocalState presses player 1's Dreamcast buttons, so online menus can be
-// tested on a console with no controller in reach. Steps split by '-': a button (a b x y start up down left right),
+// tested on a console with no controller in reach. Steps split by '-': a button (a b x y start up down left right,
+// or savestate),
 // "button=ms" holds it that long (default 150), a plain number waits that many ms. The file is read once and deleted.
 #include "input/gamepad.h"
 #include "input/gamepad_device.h"
@@ -102,6 +103,7 @@ static void gvReadPresses()
 		else if (step == "down") m = DC_DPAD_DOWN;
 		else if (step == "left") m = DC_DPAD_LEFT;
 		else if (step == "right") m = DC_DPAD_RIGHT;
+		else if (step == "savestate") m = 0xFFFFFFFFu;   // 12-12: saves a state, as the menu's Save State does
 		else if (step[0] >= '0' && step[0] <= '9') ms = atoi(step.c_str());
 		else continue;
 		gvPressSteps.push_back({m, ms});
@@ -116,6 +118,14 @@ static void gvApplyPresses()
 	const auto now = std::chrono::steady_clock::now();
 	const GvPressStep& st = gvPressSteps[gvPressAt];
 	const auto since = std::chrono::duration_cast<std::chrono::milliseconds>(now - gvPressSince).count();
+	if (st.mask == 0xFFFFFFFFu)
+	{
+		gvPressAt++;
+		gvPressSince = now;
+		INFO_LOG(BOOT, "Game Vault: test presses: save state");
+		gui_saveState();
+		return;
+	}
 	if (st.mask == 0)   // a wait
 	{
 		if (since >= st.ms)

@@ -21,6 +21,7 @@
 #include "cfg/cfg.h"
 #include "cfg/option.h"
 #include "nowide/fstream.hpp"
+#include "nowide/cstdio.hpp"
 #include "storage.h"
 #ifndef _WIN32
 #include <unistd.h>
@@ -46,6 +47,55 @@
 
 namespace hostfs
 {
+
+// Game Vault: its folder on the games drive ("home" in its link, gui.cpp), "" when not given. The Dreamcast's VMU saves
+// go to <home>\saves\Dreamcast and its save states to <home>\states\Dreamcast, as every other system's do, so they
+// are on the drive and in Game Vault's backup (R3tr0 G4mr87 12-11: "saves and states are not on the USB"). One kept
+// in this app's own data folder before is copied there the first time it is wanted.
+std::string gv_home;
+
+static std::string gvFolder(const char *kind)
+{
+	if (gv_home.empty())
+		return "";
+	const std::string base = gv_home + "\\" + kind, dir = base + "\\Dreamcast";
+	make_directory(base);
+	make_directory(dir);
+	return dir;
+}
+
+// the file on the games drive; the old one from the app's data folder copied there first when only that one is there
+static std::string gvFile(const char *kind, const std::string& name)
+{
+	const std::string dir = gvFolder(kind);
+	if (dir.empty())
+		return "";
+	const std::string path = dir + "\\" + name;
+	if (!file_exists(path))
+	{
+		const std::string old = get_writable_data_path(name);
+		if (file_exists(old))
+		{
+			// (plain FILE calls: C++ streams crashed the top, and pull a second nowide::fopen into the UWP build)
+			bool ok = false;
+			if (FILE *in = nowide::fopen(old.c_str(), "rb"))
+			{
+				if (FILE *out = nowide::fopen(path.c_str(), "wb"))
+				{
+					char buf[65536];
+					size_t n;
+					ok = true;
+					while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0)
+						ok = fwrite(buf, 1, n, out) == n;
+					ok = fclose(out) == 0 && ok;
+				}
+				fclose(in);
+			}
+			INFO_LOG(COMMON, "Game Vault: %s copied to %s%s", old.c_str(), path.c_str(), ok ? "" : " (FAILED)");
+		}
+	}
+	return path;
+}
 
 std::string getVmuPath(const std::string& port, bool save)
 {
@@ -82,6 +132,10 @@ std::string getVmuPath(const std::string& port, bool save)
 		}
 	}
 	
+	// Game Vault's folder on the games drive
+	if (std::string gv = gvFile("saves", vmuName); !gv.empty())
+		return gv;
+
 	// Fall back to default paths
 	std::string wpath = get_writable_data_path(vmuName);
 	if (save || file_exists(wpath))
@@ -255,6 +309,14 @@ std::string getSavestatePath(int index, bool writable)
 			}
 		} catch (const hostfs::StorageException&) {
 		}
+	}
+
+	// Game Vault's folder on the games drive
+	if (std::string gv = gvFile("states", state_file); !gv.empty())
+	{
+		if (writable)
+			lastFile.clear();
+		return gv;
 	}
 
 	// Fall back to default paths

@@ -1223,6 +1223,16 @@ static bool checkUWPProtocolActivation()
 		}
 		if (gv_link_fsr)
 			INFO_LOG(BOOT, "Game Vault: Sharper picture (FSR) on");
+		// Game Vault's folder on the games drive (&home=<path>): VMU saves and save states go there (oslib.cpp)
+		{
+			const size_t at = uri.find("&home=");
+			if (at != std::string::npos)
+			{
+				const size_t end = uri.find('&', at + 6);
+				hostfs::gv_home = http::urlDecode(uri.substr(at + 6, end == std::string::npos ? std::string::npos : end - at - 6));
+				INFO_LOG(BOOT, "Game Vault: saves and states in %s", hostfs::gv_home.c_str());
+			}
+		}
 
 		uri = http::urlDecode(uri);
 
