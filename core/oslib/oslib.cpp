@@ -56,11 +56,20 @@ std::string gv_home;
 
 static std::string gvFolder(const char *kind)
 {
-	if (gv_home.empty())
+	static std::string refused;		// the home folder that could not be written: asked once a session
+	if (gv_home.empty() || gv_home == refused)
 		return "";
 	const std::string base = gv_home + "\\" + kind, dir = base + "\\Dreamcast";
+	make_directory(gv_home);
 	make_directory(base);
 	make_directory(dir);
+	if (!file_exists(dir))
+	{
+		// not writable: the app's own data folder is used, as before, so the save is kept
+		refused = gv_home;
+		WARN_LOG(COMMON, "Game Vault: %s could not be made (error %d): saves stay in the app's folder", dir.c_str(), errno);
+		return "";
+	}
 	return dir;
 }
 

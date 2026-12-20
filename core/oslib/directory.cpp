@@ -273,7 +273,36 @@ int mkdir(const char *path, mode_t mode)
     	errno = EINVAL;
     	return -1;
     }
+#ifdef TARGET_UWP
+    // the C runtime's call may not write to the games drive (a USB drive without the app permission): the folder for
+    // the VMU saves was never made there and no Dreamcast save was kept (players' logs 12-13 to 12-19, 8 consoles)
+    // In the app's first second the Xbox can still refuse (error 5) what it allows a moment later: tried again for 2 s.
+    DWORD error = 0;
+    for (int i = 0; i < 20; i++)
+    {
+        if (CreateDirectoryFromAppW(wpath.get(), nullptr))
+        {
+            NOTICE_LOG(COMMON, "Game Vault: folder %s made (try %d)", path, i + 1);
+            return 0;
+        }
+        error = GetLastError();
+        if (error != ERROR_ACCESS_DENIED)
+            break;
+        WIN32_FILE_ATTRIBUTE_DATA attrs;
+        if (GetFileAttributesExFromAppW(wpath.get(), GetFileExInfoStandard, &attrs))
+        {
+            error = ERROR_ALREADY_EXISTS;
+            break;
+        }
+        Sleep(100);
+    }
+    if (error != ERROR_ALREADY_EXISTS)
+        WARN_LOG(COMMON, "Game Vault: folder %s not made: Windows error %u", path, (unsigned)error);
+    _set_errno(error == ERROR_ALREADY_EXISTS ? EEXIST : error == ERROR_PATH_NOT_FOUND ? ENOENT : EACCES);
+    return -1;
+#else
     return ::_wmkdir(wpath.get());
+#endif
 }
 
 int rename(const char *oldpath, const char *newpath)
@@ -283,7 +312,15 @@ int rename(const char *oldpath, const char *newpath)
     	errno = EINVAL;
     	return -1;
     }
+#ifdef TARGET_UWP
+	if (MoveFileFromAppW(woldpath.get(), wnewpath.get()))
+		return 0;
+	const DWORD error = GetLastError();
+	_set_errno(error == ERROR_ALREADY_EXISTS ? EEXIST : error == ERROR_FILE_NOT_FOUND ? ENOENT : EACCES);
+	return -1;
+#else
 	return ::_wrename(woldpath.get(), wnewpath.get());
+#endif
 }
 
 int unlink(const char *path)
@@ -293,7 +330,14 @@ int unlink(const char *path)
     	errno = EINVAL;
     	return -1;
     }
+#ifdef TARGET_UWP
+    if (DeleteFileFromAppW(wpath.get()))
+        return 0;
+    _set_errno(GetLastError() == ERROR_FILE_NOT_FOUND ? ENOENT : EACCES);
+    return -1;
+#else
     return ::_wunlink(wpath.get());
+#endif
 }
 
 }	// namespace flycast

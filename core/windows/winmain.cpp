@@ -319,7 +319,10 @@ int remove(char const *name)
         errno = EINVAL;
         return -1;
     }
-    return _wremove(wname.get());
+    if (DeleteFileFromAppW(wname.get()))
+        return 0;
+    errno = GetLastError() == ERROR_FILE_NOT_FOUND ? ENOENT : EACCES;
+    return -1;
 }
 
 }
