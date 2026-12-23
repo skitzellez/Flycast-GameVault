@@ -127,6 +127,8 @@ protected:
 	ComPtr<ID3D11RenderTargetView> rttRenderTarget;
 	ComPtr<ID3D11Texture2D> fbTex;
 	ComPtr<ID3D11ShaderResourceView> fbTextureView;
+	ComPtr<ID3D11Texture2D> rttDepthTex;
+	ComPtr<ID3D11DepthStencilView> rttDepthTexView;
 
 	BlendStates blendStates;
 	DepthStencilStates depthStencilStates;
@@ -164,8 +166,6 @@ private:
 	ComPtr<ID3D11Texture2D> fogTexture;
 	ComPtr<ID3D11ShaderResourceView> fogTextureView;
 	ComPtr<ID3D11Texture2D> rttTexture;
-	ComPtr<ID3D11Texture2D> rttDepthTex;
-	ComPtr<ID3D11DepthStencilView> rttDepthTexView;
 	ComPtr<ID3D11Texture2D> whiteTexture;
 	ComPtr<ID3D11ShaderResourceView> whiteTextureView;
 	ComPtr<ID3D11Texture2D> fbScaledTexture;

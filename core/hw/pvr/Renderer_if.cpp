@@ -39,6 +39,7 @@ static bool pend_rend;
 static bool rendererEnabled = true;
 
 static bool presented;
+static bool vblankSeen;
 static u32 fbAddrHistory[2] { 1, 1 };
 
 class PvrMessageQueue
@@ -46,7 +47,7 @@ class PvrMessageQueue
 	using lock_guard = std::lock_guard<std::mutex>;
 
 public:
-	enum MessageType { NoMessage = -1, Render, RenderFramebuffer, Present, Stop };
+	enum MessageType { NoMessage = -1, Render, RenderFramebuffer, Present, Stop, VBlank };
 	struct Message
 	{
 		Message() = default;
@@ -187,6 +188,9 @@ private:
 		case Present:
 			present();
 			return true;
+		case VBlank:
+			vblankSeen = true;
+			return true;
 		case Stop:
 		case NoMessage:
 		default:
@@ -278,7 +282,7 @@ private:
 		{
 			gvprof::frame();
 			presented = true;
-			if (!config::ThreadedRendering && !ggpo::active())
+			if (!config::ThreadedRendering && !config::VblankPacing && !ggpo::active())
 				emu.getSh4Executor()->Stop();
 #ifdef LIBRETRO
 			retro_rend_present();
@@ -300,6 +304,15 @@ bool rend_single_frame(const bool& enabled)
 
 	const int timeout = SPG_CONTROL.isPAL() ? 23 : 20;
 	presented = false;
+	if (config::VblankPacing)
+	{
+		// One vblank per call, drawn or not
+		vblankSeen = false;
+		while (enabled && !vblankSeen)
+			if (!pvrQueue.waitAndExecute(timeout))
+				break;
+		return presented;
+	}
 	while (enabled && !presented)
 		if (!pvrQueue.waitAndExecute(timeout))
 			return false;
@@ -641,6 +654,9 @@ void rend_vblank()
 	check_framebuffer_write();
 	emu.vblank();
 	swapIntervalDetector.vblank();
+	if (config::VblankPacing && config::ThreadedRendering)
+		// Only one can be queued, so the emu thread waits here for the frontend
+		pvrQueue.enqueue(PvrMessageQueue::VBlank);
 }
 
 void check_framebuffer_write()
