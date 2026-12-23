@@ -26,6 +26,13 @@ package_gv.bat 0.1.0.7
 
 The package is signed with Game Vault's own certificate, which is not part of this repository.
 
+## Credits
+
+- **[Flycast](https://github.com/flyinghead/flycast)** by flyinghead and contributors: all the emulation is theirs.
+- **[reicast](https://github.com/skmp/reicast-emulator)** by skmp and contributors, which Flycast grew from.
+- Xbox app for Game Vault: Skitzelles.
+- The libraries inside keep their own licences (see `core/deps`).
+
 ## Licence
 
 Flycast is free software under the **GNU General Public License, version 2 or later** (see `LICENSE`). This build
